@@ -24,6 +24,7 @@ Store reusable source images and generated display assets in `images/`.
 | File | Dimensions and format | Use and source |
 | --- | --- | --- |
 | [`images/pelican/ride.svg`](images/pelican/ride.svg) | 240 × 320, SVG | Original Pelican Ride layers under the project [MIT license](../LICENSE). Run `python3 tools/pack_ride.py` to compile row-indexed RGB565 data into `main/ride_art.inc`. |
+| [GIF](images/pelican/codex.gif) / [PNG](images/pelican/codex.png) | 240 × 320 | Original host renders of the baseline, MIT. The animation shows three seconds at 25 fps. |
 | [`images/home.jpg`](images/home.jpg) | 3840 × 2160, JPEG | Product hero image embedded in both project README files to foreground AI Passport and its open, maker-oriented identity. |
 | [`images/readme-hardware-specs.png`](images/readme-hardware-specs.png) | 2172 × 724, PNG RGBA | Optional technical infographic retained as a reference asset; it is no longer used as the homepage hero. Generated for this repository with the built-in image generation tool on 2026-09-17; the six labels and values were checked against the documented hardware contract. |
 | [`images/logo-wordmark.png`](images/logo-wordmark.png) | 1648 × 336, PNG RGBA | Transparent black wordmark extracted from the repository's original `images/logo.png`; embedded in both project README files for light backgrounds. |

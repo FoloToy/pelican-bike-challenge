@@ -64,6 +64,9 @@ run_static_checks() {
 
     python3 tools/check_repo.py
     python3 tools/check_glyphs.py
+    python3 tools/leaderboard.py --check
+    PYTHONDONTWRITEBYTECODE=1 python3 tests/test_collect_ride.py
+    PYTHONDONTWRITEBYTECODE=1 python3 tests/test_leaderboard.py
 
     actionlint_bin="$(resolve_actionlint)"
     if [[ -n "${actionlint_bin}" ]]; then

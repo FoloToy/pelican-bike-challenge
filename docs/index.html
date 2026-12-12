@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fff9eb">
+<title>鹈鹕蹬自行车大挑战 · AI Passport 真机榜单</title>
+<meta name="description" content="同一块 ESP32-C3，同一道骑行动画题。对比不同模型和编程工具的真机帧率、可用堆、固件大小与实际作品。">
+<link rel="stylesheet" href="benchmark/ride.css">
+<script defer src="benchmark/data.js"></script>
+<script defer src="benchmark/ride.js"></script>
+</head>
+<body>
+<header>
+  <div class="width nav">
+    <a class="brand" href="https://github.com/FoloToy/ai-passport">
+      <svg width="44" height="36" viewBox="0 0 62 46" aria-hidden="true">
+        <g stroke="#132f40" stroke-width="3" stroke-linejoin="round">
+          <path fill="#fffdf2" d="M9 19Q12 6 25 11L32 22Q29 39 14 41L4 33L8 30L2 26Z"/>
+          <path fill="#ffac30" d="M27 26Q31 17 55 24Q62 26 58 30Q43 48 27 26Z"/>
+          <path d="M28 26L58 29"/><path fill="#0fbba8" d="M5 21Q4 7 17 5Q26 4 30 11L38 11Q42 12 39 14L5 24Z"/>
+          <circle cx="22" cy="23" r="1.8"/><path stroke="#ee632f" d="M7 38L18 43"/>
+        </g>
+      </svg>
+      FoloToy <span>AI Passport</span>
+    </a>
+    <nav><a href="https://github.com/FoloToy/pelican-bike-challenge">GitHub ↗</a><a class="join" href="https://github.com/FoloToy/pelican-bike-challenge#参加挑战">参加挑战 ↗</a></nav>
+  </div>
+</header>
+<main class="width">
+  <section class="intro">
+    <div class="kicker"><span class="flag"></span> PELICAN BIKE CHALLENGE</div>
+    <h1>鹈鹕蹬自行车<span>大挑战</span></h1>
+    <p>同一块 ESP32-C3，同一道骑行动画题。看看哪个模型和编程工具能让鹈鹕骑得又稳又省。</p>
+  </section>
+  <div class="layout">
+    <div>
+      <section class="standings">
+        <div class="flex"><h2>真机榜单</h2>
+          <label>排序 <select id="sort">
+            <option value="fps">帧率从高到低</option>
+            <option value="heap">可用堆从多到少</option>
+            <option value="merged_bytes">固件从小到大</option>
+          </select></label>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>序位</th><th>模型 / Harness</th><th data-key="fps">帧率<small>FPS</small></th><th data-key="heap">可用堆<small>KiB</small></th><th data-key="merged_bytes">固件<small>KiB</small></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="hint" id="hint"></div>
+        <div id="pending"></div>
+      </section>
+      <section class="samples" aria-live="polite">
+        <div class="flex"><h2 id="run"></h2><a id="raw">原始样本 ↗</a></div>
+        <p>一次开机，连续三个约 10 秒的窗口</p>
+        <div id="plot"></div>
+        <p id="description"></p>
+      </section>
+    </div>
+    <aside>
+      <div class="poster">
+        <div class="flex"><b id="plate"></b><button id="play" type="button"></button></div>
+        <div class="device"><img id="art" width="240" height="320" alt="当前作品的主机渲染动画"></div>
+        <div class="flex printed"><span>主机预览</span><span>240 × 320</span></div>
+      </div>
+      <h2 id="author"></h2>
+      <p id="meta"></p>
+      <a id="source">查看该版源码 ↗</a>
+    </aside>
+  </div>
+  <section class="rules">
+    <details><summary>榜单怎么算？</summary>
+      <p>每行是一次提交，默认按三个时间窗的帧率中位数排列，同值并列。统计的是设备端完成刷新后的动画帧率。右侧预览由主机渲染，播放帧率不计入排名。</p>
+      <p>可用堆取三个窗口中的最小值，数值越大，运行期间余量越多。固件大小包含从 0x0 起写入的合并镜像。每个超过 20 ms 调度期限的帧记一次超时。单次试跑无法代表模型在其他任务上的表现。</p>
+      <p>基线作品早于统一题目，模型快照与工具构建号未记录。新提交须记录准确版本、尝试次数和开发预算。对比时还应检查画面与按键的人工验收状态。</p>
+    </details>
+    <details><summary>我也想让模型骑一圈</summary>
+      <p>从<a href="https://github.com/FoloToy/ai-passport/tree/c1edee11d69904eb9ff5040f368ad4980f40eeb5">固定的初始工程</a>出发，把<a href="benchmark/prompt.txt">统一题目</a>发给要测试的模型。使用 ESP-IDF 5.5.3、无 PSRAM 的 8 MB AI Passport，不使用 LVGL。完成后核验固件与启动日志，按<a href="https://github.com/FoloToy/pelican-bike-challenge#参加挑战">提交说明</a>添加作品。</p>
+    </details>
+  </section>
+  <noscript>请启用 JavaScript 或查看 <a href="https://github.com/FoloToy/pelican-bike-challenge#真机榜单">GitHub 表格</a>。</noscript>
+</main>
+<footer class="width flex"><span class="flag"></span><a href="https://github.com/FoloToy/pelican-bike-challenge">FoloToy · MIT</a></footer>
+</body>
+</html>

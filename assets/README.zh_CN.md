@@ -22,6 +22,7 @@
 | 文件 | 尺寸与格式 | 用途与来源 |
 | --- | --- | --- |
 | [`images/pelican/ride.svg`](images/pelican/ride.svg) | 240 × 320，SVG | 《鹈鹕骑自行车》原创分层插画，沿用项目的 [MIT 许可](../LICENSE)。运行 `python3 tools/pack_ride.py` 将按行索引的 RGB565 数据写入 `main/ride_art.inc`。 |
+| [动图](images/pelican/codex.gif) / [静帧](images/pelican/codex.png) | 240 × 320 | 从基线主机预览生成，沿用 MIT 许可。动图为 3 秒、每秒 25 帧。 |
 | [`images/home.jpg`](images/home.jpg) | 3840 × 2160，JPEG | 嵌入中英文项目 README 的产品主图，突出 AI Passport 产品形象与开放、人人可创作的理念。 |
 | [`images/readme-hardware-specs.png`](images/readme-hardware-specs.png) | 2172 × 724，PNG RGBA | 保留为可选技术参考图，不再用于首页主视觉。于 2026-09-17 使用内置图像生成工具为本仓库生成；已根据文档中的硬件能力契约核对图中的六项标签与参数。 |
 | [`images/logo-wordmark.png`](images/logo-wordmark.png) | 1648 × 336，PNG RGBA | 从仓库原始 `images/logo.png` 中精确裁切并去除背景的黑色字标；用于中英文项目 README 的浅色主题。 |
