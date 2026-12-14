@@ -1,5 +1,5 @@
 // components/bsp/include/bsp_audio.h
-// ES8311 音频 codec:I2C 走控制口(复用 bsp_i2c 的共享总线),I2S 走全双工数据口。
+// ES8311 音频 codec:I2C 走控制口(复用 bsp_i2c 的共享总线),I2S 用于播放或全双工。
 #pragma once
 
 #include "esp_err.h"
@@ -9,6 +9,11 @@
 // 初始化 codec 与 I2S。内部会调 bsp_i2c_init()(幂等),无需外部先调。成功调用可重复；
 // 失败会释放本次已创建的 codec 接口和 I2S channel，修正故障后可重试。
 esp_err_t bsp_audio_init(void);
+
+// 仅播放，不启用麦克风或分配接收通道。与 bsp_audio_init() 互斥，
+// 同一任务选定一种模式初始化后可以重复调用，不支持运行中切换模式。
+esp_err_t bsp_audio_init_speaker(void);
+enum { BSP_AUDIO_FRAMES = 80 };  // 仅播放模式下每个 DMA 块 5 ms @ 16 kHz
 
 // 设置采样格式。同格式重复调用是廉价的(直接复用已打开的 codec)。
 //

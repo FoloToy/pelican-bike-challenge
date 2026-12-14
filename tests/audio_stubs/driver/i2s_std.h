@@ -31,3 +31,5 @@ esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t, const i2s_std_config_t *)
 esp_err_t i2s_channel_enable(i2s_chan_handle_t);
 esp_err_t i2s_channel_disable(i2s_chan_handle_t);
 esp_err_t i2s_del_channel(i2s_chan_handle_t);
+
+#define I2S_GPIO_UNUSED (-1)

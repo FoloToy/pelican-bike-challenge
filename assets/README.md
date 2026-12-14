@@ -61,3 +61,7 @@ Decoded 80-byte SHA-256:
 `fa7365671093ef449c5bdcfb4adb279e3d275f888109f50b6b2f21e9b96220d5`.
 This is a fuel-gauge profile, not a charging configuration or a generic profile
 for every 500 mAh cell; see the [hardware guide](../docs/hardware-design/AI_HARDWARE_DEVELOPMENT_GUIDE.md#9-cw2017-fuel-gauge).
+
+## Settings artwork
+
+The settings page uses rasterized labels from [Source Han Sans CN](https://github.com/adobe-fonts/source-han-sans) (SIL Open Font License 1.1) and original icons. To rebuild `main/settings_font.inc`, set `SETTINGS_FONT_DIR` to the folder containing `SourceHanSansCN-Medium.otf` and `SourceHanSansCN-Heavy.otf`. Run `python3 tools/settings_font.py` from the repository root with Pillow 11.3. The script records the strings, sizes and width limits, checks glyph coverage and packs the masks into two bits per pixel. Firmware builds use the generated masks and need no font files.

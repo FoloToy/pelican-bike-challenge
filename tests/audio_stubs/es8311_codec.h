@@ -10,3 +10,5 @@ typedef struct {
     bool no_dac_ref;
 } es8311_codec_cfg_t;
 const audio_codec_if_t *es8311_codec_new(es8311_codec_cfg_t *);
+
+#define ESP_CODEC_DEV_WORK_MODE_DAC 2

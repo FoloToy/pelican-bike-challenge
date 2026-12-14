@@ -1,0 +1,681 @@
+--- a/components/bsp/src/bsp_audio.c
++++ b/components/bsp/src/bsp_audio.c
+@@ -160,7 +160,7 @@
+         esp_err_t e = i2s_channel_disable(channels[i].channel);
+         if (e == ESP_ERR_INVALID_STATE) e = ESP_OK; // READY 即已停止。
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "I2S %s 停止失败: %s", channels[i].name,
++            ESP_LOGE(TAG, "I2S %s stop failed: %s", channels[i].name,
+                      esp_err_to_name(e));
+             if (first_error == ESP_OK) first_error = e;
+         }
+@@ -181,11 +181,11 @@
+         uint8_t actual = 0;
+         int read_result = s_ctrl->read_reg(s_ctrl, item->reg, 1, &actual, 1);
+         if (read_result == ESP_CODEC_DEV_OK) {
+-            ESP_LOGE(TAG, "ES8311 休眠写入失败 attempt=%u REG%02X "
++            ESP_LOGE(TAG, "ES8311 sleep write failed attempt=%u REG%02X "
+                           "expected=0x%02X actual=0x%02X error=%d",
+                      attempt, item->reg, item->value, actual, write_result);
+         } else {
+-            ESP_LOGE(TAG, "ES8311 休眠写入失败 attempt=%u REG%02X "
++            ESP_LOGE(TAG, "ES8311 sleep write failed attempt=%u REG%02X "
+                           "expected=0x%02X actual=unavailable error=%d read_error=%d",
+                      attempt, item->reg, item->value, write_result, read_result);
+         }
+@@ -199,7 +199,7 @@
+         if (read_result == ESP_CODEC_DEV_OK &&
+             bsp_es8311_sleep_check_matches(item, actual)) continue;
+
+-        ESP_LOGE(TAG, "ES8311 休眠校验失败 attempt=%u REG%02X "
++        ESP_LOGE(TAG, "ES8311 sleep check failed attempt=%u REG%02X "
+                       "expected=0x%02X mask=0x%02X actual=0x%02X error=%d",
+                  attempt, item->reg, item->value, item->mask, actual, read_result);
+         valid = false;
+@@ -215,7 +215,7 @@
+     for (unsigned attempt = 1; attempt <= ES8311_SLEEP_ATTEMPTS; attempt++) {
+         esp_err_t e = es8311_force_sleep_once(attempt);
+         if (e == ESP_OK) {
+-            ESP_LOGI(TAG, "ES8311 已进入低功耗状态并通过寄存器校验");
++            ESP_LOGI(TAG, "ES8311 sleep confirmed");
+             return ESP_OK;
+         }
+         if (attempt < ES8311_SLEEP_ATTEMPTS) {
+@@ -223,7 +223,7 @@
+         }
+     }
+
+-    ESP_LOGE(TAG, "ES8311 强制休眠失败");
++    ESP_LOGE(TAG, "ES8311 sleep failed");
+     return ESP_FAIL;
+ }
+
+@@ -232,13 +232,13 @@
+ static esp_err_t audio_prepare_i2s_reopen(void) {
+     esp_err_t e = s_tx ? i2s_channel_enable(s_tx) : ESP_ERR_INVALID_STATE;
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "I2S TX 恢复失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "I2S TX resume failed: %s", esp_err_to_name(e));
+         return e;
+     }
+     if (!s_rx) return ESP_OK;
+     e = i2s_channel_enable(s_rx);
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "I2S RX 恢复失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "I2S RX resume failed: %s", esp_err_to_name(e));
+         i2s_channel_disable(s_tx);
+     }
+     return e;
+@@ -259,7 +259,7 @@
+         if (result != ESP_CODEC_DEV_OK) {
+             s_codec_release_failed = true;
+             audio_track_error(result);
+-            ESP_LOGE(TAG, "ES8311 codec 释放失败，需重启恢复: %d", result);
++            ESP_LOGE(TAG, "ES8311 release failed. Restart required: %d", result);
+         }
+         s_codec = NULL;
+     }
+@@ -280,13 +280,13 @@
+         i2s_channel_disable(s_rx);
+         esp_err_t e = i2s_del_channel(s_rx);
+         if (e == ESP_OK) s_rx = NULL;
+-        else ESP_LOGE(TAG, "I2S RX 回滚失败: %s", esp_err_to_name(e));
++        else ESP_LOGE(TAG, "I2S RX cleanup failed: %s", esp_err_to_name(e));
+     }
+     if (s_tx) {
+         i2s_channel_disable(s_tx);
+         esp_err_t e = i2s_del_channel(s_tx);
+         if (e == ESP_OK) s_tx = NULL;
+-        else ESP_LOGE(TAG, "I2S TX 回滚失败: %s", esp_err_to_name(e));
++        else ESP_LOGE(TAG, "I2S TX cleanup failed: %s", esp_err_to_name(e));
+     }
+     if (s_ctrl) {
+         audio_codec_delete_ctrl_if(s_ctrl);
+@@ -313,7 +313,7 @@
+         .intr_priority = 0,
+     };
+     esp_err_t e = i2s_new_channel(&chan, &s_tx, capture ? &s_rx : NULL);
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "i2s_new_channel 失败: %s", esp_err_to_name(e)); return e; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "I2S channel setup failed: %s", esp_err_to_name(e)); return e; }
+
+     // 这里的采样率只用于建通道;实际速率由 esp_codec_dev_open() 按需重配。
+     i2s_std_config_t std = {
+@@ -342,17 +342,17 @@
+         },
+     };
+     if ((e = i2s_channel_init_std_mode(s_tx, &std)) != ESP_OK) {
+-        ESP_LOGE(TAG, "i2s tx 初始化失败: %s", esp_err_to_name(e)); return e;
++        ESP_LOGE(TAG, "I2S TX init failed: %s", esp_err_to_name(e)); return e;
+     }
+     if (s_rx && (e = i2s_channel_init_std_mode(s_rx, &std)) != ESP_OK) {
+-        ESP_LOGE(TAG, "i2s rx 初始化失败: %s", esp_err_to_name(e)); return e;
++        ESP_LOGE(TAG, "I2S RX init failed: %s", esp_err_to_name(e)); return e;
+     }
+     // esp_codec_dev_open 内部重配前会先 i2s_channel_disable,而 disable 要求通道处于
+     // RUNNING;刚 init 的通道是 READY,会打一条 "channel has not been enabled yet" 错误日志。
+     // 这里先 enable 一次让那次 disable 合法(此时 codec 未配,不出声)。
+     e = i2s_channel_enable(s_tx);
+     if (e == ESP_OK && s_rx) e = i2s_channel_enable(s_rx);
+-    if (e != ESP_OK) ESP_LOGE(TAG, "i2s channel enable 失败: %s", esp_err_to_name(e));
++    if (e != ESP_OK) ESP_LOGE(TAG, "I2S channel enable failed: %s", esp_err_to_name(e));
+     return e;
+ }
+
+@@ -371,7 +371,7 @@
+         .no_dac_ref = true, // Mono capture must use ADC, not the DAC reference.
+     });
+     if (!s_codec || s_io_error != ESP_CODEC_DEV_OK) {
+-        ESP_LOGE(TAG, "es8311_codec_new 失败: %d", s_io_error);
++        ESP_LOGE(TAG, "ES8311 setup failed: %d", s_io_error);
+         audio_delete_codec();
+         return ESP_FAIL;
+     }
+@@ -391,7 +391,7 @@
+     if (s_codec_release_failed) return ESP_ERR_INVALID_STATE;
+     if (s_initialized) return (s_rx != NULL) == capture ? ESP_OK : ESP_ERR_INVALID_STATE;
+     if (s_tx || s_rx || s_ctrl || s_data || s_codec || s_gpio) {
+-        ESP_LOGE(TAG, "上次音频初始化回滚不完整，拒绝覆盖仍存活的资源句柄");
++        ESP_LOGE(TAG, "Audio resources still in use after failed setup");
+         return ESP_ERR_INVALID_STATE;
+     }
+
+@@ -404,8 +404,8 @@
+         .bus_handle = bsp_i2c_bus(),
+     });
+     if (!s_ctrl) {
+-        ESP_LOGE(TAG, "ES8311 控制口创建失败 —— 用 bsp_i2c_scan() 确认 0x%02X 是否应答;"
+-                      "检查 SDA=GPIO%d / SCL=GPIO%d 接线与 codec 供电",
++        ESP_LOGE(TAG, "ES8311 control setup failed at 0x%02X. "
++                      "Check SDA GPIO%d, SCL GPIO%d and codec power",
+                  BSP_I2C_ES8311_ADDR, BSP_I2C_SDA, BSP_I2C_SCL);
+         return ESP_FAIL;
+     }
+@@ -415,15 +415,15 @@
+     s_data = audio_codec_new_i2s_data(&(audio_codec_i2s_cfg_t){
+         .port = BSP_I2S_PORT, .tx_handle = s_tx, .rx_handle = s_rx,
+     });
+-    if (!s_data) { ESP_LOGE(TAG, "I2S 数据口创建失败"); e = ESP_ERR_NO_MEM; goto fail; }
++    if (!s_data) { ESP_LOGE(TAG, "I2S data setup failed"); e = ESP_ERR_NO_MEM; goto fail; }
+
+     s_gpio = audio_codec_new_gpio();
+-    if (!s_gpio) { ESP_LOGE(TAG, "codec GPIO 接口创建失败"); e = ESP_ERR_NO_MEM; goto fail; }
++    if (!s_gpio) { ESP_LOGE(TAG, "Codec GPIO setup failed"); e = ESP_ERR_NO_MEM; goto fail; }
+
+     if ((e = audio_create_codec()) != ESP_OK) goto fail;
+
+     s_initialized = true;
+-    ESP_LOGI(TAG, "ES8311 就绪");
++    ESP_LOGI(TAG, "ES8311 ready");
+     return ESP_OK;
+
+ fail:
+@@ -462,7 +462,7 @@
+     };
+     int r = esp_codec_dev_open(s_dev, &fs);
+     if (r != ESP_CODEC_DEV_OK || s_io_error != ESP_CODEC_DEV_OK) {
+-        ESP_LOGE(TAG, "esp_codec_dev_open 失败: %d interface=%d", r, s_io_error);
++        ESP_LOGE(TAG, "Codec open failed: %d interface=%d", r, s_io_error);
+         e = ESP_FAIL;
+         goto fail;
+     }
+@@ -477,7 +477,7 @@
+     }
+
+     s_opened = true; s_hz = hz; s_bits = bits; s_ch = ch;
+-    ESP_LOGI(TAG, "codec 打开 %luHz/%ubit/%uch", (unsigned long)hz, bits, ch);
++    ESP_LOGI(TAG, "Codec open at %lu Hz, %u bits, %u ch", (unsigned long)hz, bits, ch);
+     return ESP_OK;
+
+ fail:
+@@ -530,10 +530,10 @@
+     };
+     esp_err_t e = gpio_config(&cfg);
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "I2S 引脚高阻配置失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "I2S pin release failed: %s", esp_err_to_name(e));
+         if (first_error == ESP_OK) first_error = e;
+     } else {
+-        ESP_LOGI(TAG, "I2S MCLK/BCLK/WS/DOUT/DIN 已切换为高阻");
++        ESP_LOGI(TAG, "I2S pins in high impedance mode");
+     }
+     return first_error;
+ }
+@@ -550,12 +550,12 @@
+         s_opened = false;
+         s_sleeping = true;
+         s_sleep_result = e;
+-        ESP_LOGE(TAG, "ES8311 唤醒失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "ES8311 wake failed: %s", esp_err_to_name(e));
+         return e;
+     }
+
+     s_sleep_result = ESP_OK;
+-    ESP_LOGI(TAG, "ES8311 已从低功耗状态恢复");
++    ESP_LOGI(TAG, "ES8311 awake");
+     return ESP_OK;
+ }
+
+--- a/components/bsp/src/bsp_battery.c
++++ b/components/bsp/src/bsp_battery.c
+@@ -98,7 +98,7 @@
+
+     for (size_t i = 0; i < CW_PROFILE_SIZE; i++) {
+         if (cw_write((uint8_t)(CW_REG_PROFILE + i), s_battery_profile[i]) != 0) {
+-            ESP_LOGE(TAG, "写 profile 失败:index=%u", (unsigned)i);
++            ESP_LOGE(TAG, "Profile write failed at byte %u", (unsigned)i);
+             return -1;
+         }
+     }
+@@ -106,7 +106,7 @@
+     for (size_t i = 0; i < CW_PROFILE_SIZE; i++) {
+         if (cw_read((uint8_t)(CW_REG_PROFILE + i), &val, 1) != 0) return -1;
+         if (val != s_battery_profile[i]) {
+-            ESP_LOGE(TAG, "profile 校验失败:index=%u expected=0x%02X actual=0x%02X",
++            ESP_LOGE(TAG, "Profile mismatch at %u expected=0x%02X actual=0x%02X",
+                      (unsigned)i, s_battery_profile[i], val);
+             return -1;
+         }
+@@ -148,30 +148,30 @@
+         .scl_speed_hz    = 100000,
+     };
+     e = i2c_master_bus_add_device(bsp_i2c_bus(), &dc, &s_dev);
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "添加 I2C 设备失败: %s", esp_err_to_name(e)); return e; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Fuel gauge setup failed (%s)", esp_err_to_name(e)); return e; }
+
+     uint8_t ver = 0;
+     if (cw_read(CW_REG_VERSION, &ver, 1) != 0) {
+-        ESP_LOGW(TAG, "CW2017 未应答 —— 用 bsp_i2c_scan() 确认 0x%02X 是否在线;"
+-                      "无电量计的板子可忽略本项", BSP_I2C_CW2017_ADDR);
++        ESP_LOGW(TAG, "No CW2017 at 0x%02X."
++                      " Ignore if no gauge is fitted.", BSP_I2C_CW2017_ADDR);
+         i2c_master_bus_rm_device(s_dev);
+         s_dev = NULL;
+         return ESP_ERR_NOT_FOUND;
+     }
+-    ESP_LOGI(TAG, "检测到 CW2017 VERSION=0x%02X", ver);
++    ESP_LOGI(TAG, "CW2017 detected, version 0x%02X", ver);
+     }  // !s_dev 探测段结束
+
+     bool profile_matches = false;
+     if (cw_profile_matches(&profile_matches) != 0) {
+-        ESP_LOGE(TAG, "读取电池 profile 失败");
++        ESP_LOGE(TAG, "Battery profile read failed");
+         e = ESP_FAIL;
+         goto fail;
+     }
+
+     if (!profile_matches) {
+-        ESP_LOGI(TAG, "写入万锂新能源 500mAh profile2 XIL40X 20261020");
++        ESP_LOGI(TAG, "Writing Wanli 500 mAh profile2 XIL40X 20261020");
+         if (cw_update_profile() != 0) {
+-            ESP_LOGE(TAG, "自定义 profile 写入失败");
++            ESP_LOGE(TAG, "Battery profile write failed");
+             e = ESP_FAIL;
+             goto fail;
+         }
+@@ -185,14 +185,14 @@
+             e = ESP_FAIL;
+             goto fail;
+         }
+-        ESP_LOGI(TAG, "万锂新能源 500mAh profile2 XIL40X 20261020 已匹配");
++        ESP_LOGI(TAG, "Wanli 500 mAh profile2 XIL40X 20261020 matched");
+     }
+
+     if (cw_wait_soc_ready() != 0) {
+         // 软降级:句柄保留、s_ready 仍为假。soc()/mv() 照常读芯片当前值
+         // (插着 USB 唤醒时重算可能整段超时、读数被充电路径带偏是已知现象,
+         // 应用层的周期刷新会在电量计追上来后自愈);重试 init 只重跑等待。
+-        ESP_LOGE(TAG, "等待首次 SOC 计算超时(软降级,运行期读数继续可用)");
++        ESP_LOGE(TAG, "Battery level pending. Polling will continue.");
+         return ESP_ERR_TIMEOUT;
+     }
+     s_ready = true;
+@@ -217,18 +217,18 @@
+         esp_err_t read_error = cw_read(CW_REG_CONFIG, &actual, 1);
+         if (write_error == ESP_OK && read_error == ESP_OK &&
+             actual == CW_CONFIG_SLEEP) {
+-            ESP_LOGI(TAG, "CW2017 已进入休眠并通过寄存器校验");
++            ESP_LOGI(TAG, "Gauge sleep confirmed");
+             return ESP_OK;
+         }
+
+-        ESP_LOGW(TAG, "CW2017 休眠失败 attempt=%u write=%s(0x%x) "
++        ESP_LOGW(TAG, "CW2017 sleep failed, attempt=%u write=%s(0x%x) "
+                       "read=%s(0x%x) actual=0x%02X",
+                  attempt, esp_err_to_name(write_error), (unsigned)write_error,
+                  esp_err_to_name(read_error), (unsigned)read_error, actual);
+         if (attempt < 2) vTaskDelay(pdMS_TO_TICKS(5));
+     }
+
+-    ESP_LOGE(TAG, "CW2017 连续两次未能进入休眠");
++    ESP_LOGE(TAG, "Gauge sleep failed twice");
+     return ESP_FAIL;
+ }
+
+--- a/components/bsp/src/bsp_button.c
++++ b/components/bsp/src/bsp_button.c
+@@ -149,7 +149,7 @@
+         if (!s_btn[i]) continue;
+         esp_err_t e = iot_button_delete(s_btn[i]);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "按键 %d 回滚失败: %s", i, esp_err_to_name(e));
++            ESP_LOGE(TAG, "Button %d cleanup failed (%s)", i, esp_err_to_name(e));
+             if (first_err == ESP_OK) first_err = e;
+             continue;
+         }
+@@ -167,7 +167,7 @@
+     if (s_cali) {
+         esp_err_t e = adc_cali_delete_scheme_curve_fitting(s_cali);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "ADC 校准回滚失败: %s", esp_err_to_name(e));
++            ESP_LOGE(TAG, "ADC calibration cleanup failed (%s)", esp_err_to_name(e));
+             if (first_err == ESP_OK) first_err = e;
+         } else {
+             s_cali = NULL;
+@@ -176,7 +176,7 @@
+     if (s_adc) {
+         esp_err_t e = adc_oneshot_del_unit(s_adc);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "ADC unit 回滚失败: %s", esp_err_to_name(e));
++            ESP_LOGE(TAG, "ADC cleanup failed (%s)", esp_err_to_name(e));
+             if (first_err == ESP_OK) first_err = e;
+         } else {
+             s_adc = NULL;
+@@ -201,12 +201,12 @@
+         return ESP_OK;
+     }
+     if (s_adc || s_cali) {
+-        ESP_LOGE(TAG, "上次按键初始化回滚不完整，拒绝覆盖仍存活的 ADC 句柄");
++        ESP_LOGE(TAG, "Button setup aborted. ADC still in use.");
+         return ESP_ERR_INVALID_STATE;
+     }
+     for (int i = 0; i < BSP_BTN_COUNT; i++) {
+         if (s_btn[i]) {
+-            ESP_LOGE(TAG, "上次按键 %d 回滚不完整，拒绝重复分配资源", i);
++            ESP_LOGE(TAG, "Button %d still in use after cleanup", i);
+             return ESP_ERR_INVALID_STATE;
+         }
+     }
+@@ -217,7 +217,7 @@
+     const adc_oneshot_unit_init_cfg_t ucfg = { .unit_id = BSP_BTN_ADC_UNIT };
+     esp_err_t ae = adc_oneshot_new_unit(&ucfg, &s_adc);
+     if (ae != ESP_OK) {
+-        ESP_LOGE(TAG, "ADC unit 创建失败 (%s)", esp_err_to_name(ae));
++        ESP_LOGE(TAG, "ADC setup failed (%s)", esp_err_to_name(ae));
+         s_adc = NULL;
+         (void)button_cleanup();
+         return ae;
+@@ -237,7 +237,7 @@
+     };
+     ae = adc_cali_create_scheme_curve_fitting(&cal, &s_cali);
+     if (ae != ESP_OK) {
+-        ESP_LOGE(TAG, "ADC 校准创建失败: %s", esp_err_to_name(ae));
++        ESP_LOGE(TAG, "ADC calibration failed (%s)", esp_err_to_name(ae));
+         (void)button_cleanup();
+         return ae; // No guessed mV: an unavailable reading is not an UP press.
+     }
+@@ -254,7 +254,7 @@
+         };
+         esp_err_t e = iot_button_create(&bc, &s_drivers[i].base, &s_btn[i]);
+         if (e != ESP_OK || !s_btn[i]) {
+-            ESP_LOGE(TAG, "按键 %d 创建失败 (%s) —— 检查 GPIO%d 的 ADC 配置与分压电阻",
++            ESP_LOGE(TAG, "Button %d setup failed (%s). Check GPIO%d and resistor ladder",
+                      i, esp_err_to_name(e), BSP_BTN_ADC_CHANNEL);
+             e = e == ESP_OK ? ESP_FAIL : e;
+             (void)button_cleanup();
+@@ -263,7 +263,7 @@
+         void *idx = (void *)(intptr_t)i;
+         e = register_callbacks(s_btn[i], idx);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "按键 %d 回调注册失败: %s", i, esp_err_to_name(e));
++            ESP_LOGE(TAG, "Button %d callback failed (%s)", i, esp_err_to_name(e));
+             (void)button_cleanup();
+             return e;
+         }
+@@ -272,7 +272,7 @@
+     s_sample_valid = false;
+     decoder_reset(&s_decoder);
+     s_ready = true;
+-    ESP_LOGI(TAG, "按键就绪:ADC1_CH%d 三键分压,短按 %dms 长按 %dms",
++    ESP_LOGI(TAG, "Buttons ready on ADC1_CH%d, tap %d ms, hold %d ms",
+              BSP_BTN_ADC_CHANNEL, BSP_BTN_SHORT_PRESS_MS, BSP_BTN_LONG_PRESS_MS);
+     return ESP_OK;
+ }
+@@ -300,7 +300,7 @@
+     // 既留下仍会轮询的驱动,又让调用方误以为可以安全入睡。
+     esp_err_t err = button_cleanup();
+     if (err != ESP_OK) {
+-        ESP_LOGE(TAG, "按键/ADC 回滚不完整,拒绝切回数字输入: %s", esp_err_to_name(err));
++        ESP_LOGE(TAG, "ADC still in use. Pin mode unchanged (%s)", esp_err_to_name(err));
+         return err;
+     }
+
+@@ -309,13 +309,13 @@
+     err = gpio_set_direction(pin, GPIO_MODE_INPUT);
+     if (err == ESP_OK) err = gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
+     if (err != ESP_OK) {
+-        ESP_LOGE(TAG, "按键脚切回数字输入失败: %s", esp_err_to_name(err));
++        ESP_LOGE(TAG, "Button pin setup failed (%s)", esp_err_to_name(err));
+         return err;
+     }
+
+     // 上拉建立需要一点时间,再回读。
+     vTaskDelay(pdMS_TO_TICKS(20));
+     if (level) *level = gpio_get_level(pin);
+-    ESP_LOGI(TAG, "按键已释放,深睡唤醒脚 GPIO%d 电平=%d", (int)pin, level ? *level : -1);
++    ESP_LOGI(TAG, "Buttons released. Wake GPIO%d level=%d", (int)pin, level ? *level : -1);
+     return ESP_OK;
+ }
+--- a/components/bsp/src/bsp_display.c
++++ b/components/bsp/src/bsp_display.c
+@@ -100,7 +100,7 @@
+ };
+
+ static esp_err_t backlight_init(void) {
+-    if (BSP_LCD_BL < 0) { ESP_LOGW(TAG, "背光引脚未接 MCU,亮度不可调"); return ESP_OK; }
++    if (BSP_LCD_BL < 0) { ESP_LOGW(TAG, "No backlight pin. Brightness is fixed."); return ESP_OK; }
+     ledc_timer_config_t t = {
+         .speed_mode      = BSP_BL_LEDC_MODE,
+         .timer_num       = BSP_BL_LEDC_TIMER,
+@@ -109,7 +109,7 @@
+         .clk_cfg         = LEDC_AUTO_CLK,
+     };
+     esp_err_t e = ledc_timer_config(&t);
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "ledc_timer_config 失败: %s", esp_err_to_name(e)); return e; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "LEDC timer setup failed (%s)", esp_err_to_name(e)); return e; }
+
+     ledc_channel_config_t ch = {
+         .gpio_num   = BSP_LCD_BL,
+@@ -121,13 +121,13 @@
+     };
+     e = ledc_channel_config(&ch);
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "ledc_channel_config 失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "LEDC channel setup failed (%s)", esp_err_to_name(e));
+         ledc_timer_rst(BSP_BL_LEDC_MODE, BSP_BL_LEDC_TIMER);
+         return e;
+     }
+
+     s_bl_ready = true;
+-    ESP_LOGI(TAG, "背光 LEDC 就绪 gpio=%d", BSP_LCD_BL);
++    ESP_LOGI(TAG, "Backlight ready on GPIO%d", BSP_LCD_BL);
+     return ESP_OK;
+ }
+
+@@ -135,11 +135,11 @@
+     if (s_ready) return ESP_OK;
+     esp_err_t e = display_release_deep_sleep_holds();
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "LCD deep-sleep hold 解除失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "LCD hold release failed (%s)", esp_err_to_name(e));
+         return e;
+     }
+     if (s_panel || s_io || s_bus_ready) {
+-        ESP_LOGE(TAG, "上次显示初始化回滚不完整，拒绝覆盖仍存活的 SPI 资源");
++        ESP_LOGE(TAG, "SPI resources still in use after failed display setup");
+         return ESP_ERR_INVALID_STATE;
+     }
+
+@@ -151,7 +151,7 @@
+     };
+     e = spi_bus_initialize(BSP_LCD_SPI_HOST, &bus, SPI_DMA_CH_AUTO);
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "SPI 总线初始化失败 (%s) —— 检查 MOSI=GPIO%d / SCLK=GPIO%d 是否冲突",
++        ESP_LOGE(TAG, "SPI init failed (%s). Check MOSI GPIO%d and SCLK GPIO%d",
+                  esp_err_to_name(e), BSP_LCD_MOSI, BSP_LCD_SCLK);
+         return e;
+     }
+@@ -166,7 +166,7 @@
+         .trans_queue_depth = 10,
+     };
+     e = esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)BSP_LCD_SPI_HOST, &io_cfg, &s_io);
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "panel_io 创建失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Panel I/O setup failed (%s)", esp_err_to_name(e)); goto fail; }
+
+     esp_lcd_panel_dev_config_t dev = {
+         .reset_gpio_num = BSP_LCD_RST,          // -1 → SWRESET 软复位
+@@ -174,36 +174,36 @@
+         .bits_per_pixel = 16,
+     };
+     e = esp_lcd_new_panel_st7789(s_io, &dev, &s_panel);
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "面板创建失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Panel creation failed (%s)", esp_err_to_name(e)); goto fail; }
+
+     e = esp_lcd_panel_reset(s_panel);   // rst=-1 时走 SWRESET
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "面板复位失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Panel reset failed (%s)", esp_err_to_name(e)); goto fail; }
+     e = esp_lcd_panel_init(s_panel);    // SLPOUT / COLMOD / RAMCTRL
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "面板初始化失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Panel init failed (%s)", esp_err_to_name(e)); goto fail; }
+
+     for (size_t i = 0; i < sizeof(ST7789P3_CMDS) / sizeof(ST7789P3_CMDS[0]); i++) {
+         const st_init_cmd_t *c = &ST7789P3_CMDS[i];
+         e = esp_lcd_panel_io_tx_param(s_io, c->cmd, c->data, c->len);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "厂商初始化命令 0x%02X 失败: %s", c->cmd, esp_err_to_name(e));
++            ESP_LOGE(TAG, "Panel command 0x%02X failed (%s)", c->cmd, esp_err_to_name(e));
+             goto fail;
+         }
+         if (c->delay_ms) vTaskDelay(pdMS_TO_TICKS(c->delay_ms));
+     }
+
+     e = esp_lcd_panel_invert_color(s_panel, BSP_LCD_INVERT_COLOR);   // 0x21 / 0x20
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "面板反色设置失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Color inversion failed (%s)", esp_err_to_name(e)); goto fail; }
+     e = esp_lcd_panel_mirror(s_panel, false, false);                 // 0x36 MADCTL:本板不需镜像(XY 双镜像 = 画面 180°)
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "面板镜像设置失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Panel mirror setup failed (%s)", esp_err_to_name(e)); goto fail; }
+     e = esp_lcd_panel_set_gap(s_panel, 0, 0);
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "面板偏移设置失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Panel offset failed (%s)", esp_err_to_name(e)); goto fail; }
+     e = esp_lcd_panel_disp_on_off(s_panel, true);                    // 0x29 DISPON
+-    if (e != ESP_OK) { ESP_LOGE(TAG, "面板显示开启失败: %s", esp_err_to_name(e)); goto fail; }
++    if (e != ESP_OK) { ESP_LOGE(TAG, "Display on failed (%s)", esp_err_to_name(e)); goto fail; }
+
+     e = backlight_init();
+     if (e != ESP_OK) goto fail;
+     s_ready = true;
+-    ESP_LOGI(TAG, "显示就绪 %dx%d", BSP_LCD_W, BSP_LCD_H);
++    ESP_LOGI(TAG, "Display ready %dx%d", BSP_LCD_W, BSP_LCD_H);
+     return ESP_OK;
+
+ fail:
+@@ -211,17 +211,17 @@
+     if (s_panel) {
+         esp_err_t cleanup = esp_lcd_panel_del(s_panel);
+         if (cleanup == ESP_OK) s_panel = NULL;
+-        else ESP_LOGE(TAG, "面板回滚失败: %s", esp_err_to_name(cleanup));
++        else ESP_LOGE(TAG, "Panel cleanup failed (%s)", esp_err_to_name(cleanup));
+     }
+     if (!s_panel && s_io) {
+         esp_err_t cleanup = esp_lcd_panel_io_del(s_io);
+         if (cleanup == ESP_OK) s_io = NULL;
+-        else ESP_LOGE(TAG, "panel IO 回滚失败: %s", esp_err_to_name(cleanup));
++        else ESP_LOGE(TAG, "Panel I/O cleanup failed (%s)", esp_err_to_name(cleanup));
+     }
+     if (!s_io && s_bus_ready) {
+         esp_err_t cleanup = spi_bus_free(BSP_LCD_SPI_HOST);
+         if (cleanup == ESP_OK) s_bus_ready = false;
+-        else ESP_LOGE(TAG, "SPI 总线回滚失败: %s", esp_err_to_name(cleanup));
++        else ESP_LOGE(TAG, "SPI cleanup failed (%s)", esp_err_to_name(cleanup));
+     }
+     s_bl_ready = false;
+     return e;
+@@ -244,16 +244,16 @@
+     esp_err_t first_error = ESP_OK;
+     if (!s_ready || !s_panel) {
+         first_error = ESP_ERR_INVALID_STATE;
+-        ESP_LOGE(TAG, "LCD 未就绪，无法发送 deep-sleep 命令");
++        ESP_LOGE(TAG, "LCD not ready for sleep");
+     } else {
+         esp_err_t e = esp_lcd_panel_disp_on_off(s_panel, false);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "ST7789 关闭显示失败: %s", esp_err_to_name(e));
++            ESP_LOGE(TAG, "Display off failed (%s)", esp_err_to_name(e));
+             first_error = e;
+         }
+         e = esp_lcd_panel_disp_sleep(s_panel, true);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "ST7789 Sleep In 失败: %s", esp_err_to_name(e));
++            ESP_LOGE(TAG, "Panel sleep failed (%s)", esp_err_to_name(e));
+             if (first_error == ESP_OK) first_error = e;
+         }
+     }
+@@ -262,14 +262,14 @@
+     if (s_bl_ready && BSP_LCD_BL >= 0) {
+         esp_err_t e = ledc_stop(BSP_BL_LEDC_MODE, BSP_BL_LEDC_CHANNEL, 0);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "LCD 背光 PWM 停止失败: %s", esp_err_to_name(e));
++            ESP_LOGE(TAG, "Backlight stop failed (%s)", esp_err_to_name(e));
+             if (first_error == ESP_OK) first_error = e;
+         }
+     }
+
+     esp_err_t e = display_set_safe_levels();
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "LCD SPI 安全电平配置失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "LCD pin setup failed (%s)", esp_err_to_name(e));
+         if (first_error == ESP_OK) first_error = e;
+     }
+     for (size_t i = 0; i < sizeof(s_deep_sleep_pins) /
+@@ -278,11 +278,11 @@
+         if ((int)pin < 0) continue;
+         e = gpio_hold_en(pin);
+         if (e != ESP_OK) {
+-            ESP_LOGE(TAG, "LCD GPIO%d hold 失败: %s", (int)pin, esp_err_to_name(e));
++            ESP_LOGE(TAG, "LCD hold failed on GPIO%d (%s)", (int)pin, esp_err_to_name(e));
+             if (first_error == ESP_OK) first_error = e;
+         }
+     }
+     gpio_deep_sleep_hold_en();
+-    ESP_LOGI(TAG, "ST7789 已休眠，LCD SPI 与背光安全电平已保持");
++    ESP_LOGI(TAG, "Panel asleep. SPI and backlight pins held.");
+     return first_error;
+ }
+--- a/components/bsp/src/bsp_i2c.c
++++ b/components/bsp/src/bsp_i2c.c
+@@ -20,12 +20,12 @@
+     };
+     esp_err_t e = i2c_new_master_bus(&cfg, &s_bus);
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "I2C 总线创建失败 (%s) —— 检查 SDA=GPIO%d / SCL=GPIO%d 是否被别的外设占用",
++        ESP_LOGE(TAG, "I2C init failed (%s). Check SDA GPIO%d and SCL GPIO%d",
+                  esp_err_to_name(e), BSP_I2C_SDA, BSP_I2C_SCL);
+         s_bus = NULL;
+         return e;
+     }
+-    ESP_LOGI(TAG, "I2C 就绪 SDA=GPIO%d SCL=GPIO%d", BSP_I2C_SDA, BSP_I2C_SCL);
++    ESP_LOGI(TAG, "I2C ready on SDA GPIO%d and SCL GPIO%d", BSP_I2C_SDA, BSP_I2C_SCL);
+     return ESP_OK;
+ }
+
+@@ -44,22 +44,22 @@
+     // I2C_STATUS_DONE("in order not influence next time transaction"),NACK 不留残留;
+     // 它临时设的 100kHz 时序也会被下一次设备事务按各自的 scl_speed_hz 覆盖。
+     if (!s_bus) {
+-        ESP_LOGE(TAG, "请先成功调用 bsp_i2c_init()");
++        ESP_LOGE(TAG, "Initialize I2C before scanning");
+         return ESP_ERR_INVALID_STATE;
+     }
+-    ESP_LOGI(TAG, "I2C 扫描开始:");
++    ESP_LOGI(TAG, "Scanning I2C");
+     int found = 0;
+     for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
+         if (i2c_master_probe(s_bus, addr, 50) == ESP_OK) {
+-            const char *who = (addr == BSP_I2C_ES8311_ADDR) ? "  <- ES8311 音频 codec"
+-                            : (addr == BSP_I2C_CW2017_ADDR) ? "  <- CW2017 电量计"
++            const char *who = (addr == BSP_I2C_ES8311_ADDR) ? "  <- ES8311 codec"
++                            : (addr == BSP_I2C_CW2017_ADDR) ? "  <- CW2017 fuel gauge"
+                             : "";
+-            ESP_LOGI(TAG, "  发现设备 @ 0x%02X%s", addr, who);
++            ESP_LOGI(TAG, "  Device at 0x%02X%s", addr, who);
+             found++;
+         }
+     }
+-    if (found == 0) ESP_LOGW(TAG, "  未发现任何 I2C 设备 —— 检查接线、上拉电阻与供电");
+-    else            ESP_LOGI(TAG, "I2C 扫描完成,共 %d 个设备", found);
++    if (found == 0) ESP_LOGW(TAG, "  No I2C devices. Check wiring, pull-ups and power");
++    else            ESP_LOGI(TAG, "I2C devices found: %d", found);
+     return ESP_OK;
+ }
+
+@@ -73,9 +73,9 @@
+     };
+     esp_err_t e = gpio_config(&cfg);
+     if (e != ESP_OK) {
+-        ESP_LOGE(TAG, "I2C SDA/SCL 高阻配置失败: %s", esp_err_to_name(e));
++        ESP_LOGE(TAG, "I2C pin release failed (%s)", esp_err_to_name(e));
+         return e;
+     }
+-    ESP_LOGI(TAG, "I2C SDA/SCL 已切换为高阻；外部上拉功耗仍由硬件决定");
++    ESP_LOGI(TAG, "I2C pins in high impedance mode. External pull-ups remain active.");
+     return ESP_OK;
+ }
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -5,3 +5,5 @@
+     PRIV_INCLUDE_DIRS "../components/bsp/src"
+     REQUIRES bsp esp_lcd esp_timer esp_hw_support esp_system nvs_flash
+ )
++
++target_compile_definitions(${COMPONENT_LIB} PRIVATE SETTINGS_EN=1)

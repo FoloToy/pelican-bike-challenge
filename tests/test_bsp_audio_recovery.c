@@ -16,6 +16,7 @@ struct test_codec {
 struct test_codec_dev {
     const audio_codec_if_t *codec;
     const audio_codec_data_if_t *data;
+    esp_codec_dev_type_t type;
     bool opened;
 };
 static uint8_t registers[256];
@@ -81,11 +82,15 @@ int audio_codec_delete_gpio_if(const audio_codec_gpio_if_t *gpio) {
 }
 esp_err_t i2s_new_channel(const i2s_chan_config_t *cfg, i2s_chan_handle_t *tx,
                           i2s_chan_handle_t *rx) {
-    (void)cfg;
-    *tx = &tx_channel; *rx = &rx_channel;
+    assert(cfg->auto_clear_after_cb);
+    assert(cfg->dma_desc_num == (rx ? 6 : 4));
+    assert(cfg->dma_frame_num == (rx ? 240 : BSP_AUDIO_FRAMES));
+    *tx = &tx_channel;
+    if (rx) *rx = &rx_channel;
     return ESP_OK;
 }
 esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t channel, const i2s_std_config_t *cfg) {
+    assert(cfg->gpio_cfg.din == (s_rx ? BSP_I2S_DIN : I2S_GPIO_UNUSED));
     channel->hz = cfg->clk_cfg.sample_rate_hz;
     return ESP_OK;
 }
@@ -161,7 +166,7 @@ static int data_write(const audio_codec_data_if_t *data, uint8_t *pcm, int size)
     return tx_channel.running ? ESP_OK : ESP_FAIL;
 }
 const audio_codec_data_if_t *audio_codec_new_i2s_data(audio_codec_i2s_cfg_t *cfg) {
-    assert(cfg->tx_handle == &tx_channel && cfg->rx_handle == &rx_channel);
+    assert(cfg->tx_handle == &tx_channel && cfg->rx_handle == s_rx);
     audio_codec_data_if_t *data = calloc(1, sizeof(*data));
     assert(data);
     *data = (audio_codec_data_if_t){ .is_open = data_open, .enable = data_enable,
@@ -187,6 +192,7 @@ static int codec_enable(const audio_codec_if_t *interface, bool enable) {
     return result;
 }
 const audio_codec_if_t *es8311_codec_new(es8311_codec_cfg_t *cfg) {
+    assert(cfg->codec_mode == (s_rx ? ESP_CODEC_DEV_WORK_MODE_BOTH : ESP_CODEC_DEV_WORK_MODE_DAC));
     struct test_codec *codec = calloc(1, sizeof(*codec));
     assert(codec);
     codec->base.enable = codec_enable;
@@ -207,23 +213,25 @@ int audio_codec_delete_codec_if(const audio_codec_if_t *interface) {
     return ESP_OK;
 }
 esp_codec_dev_handle_t esp_codec_dev_new(esp_codec_dev_cfg_t *cfg) {
+    assert(cfg->dev_type == (s_rx ? ESP_CODEC_DEV_TYPE_IN_OUT : ESP_CODEC_DEV_TYPE_OUT));
     struct test_codec_dev *dev = calloc(1, sizeof(*dev));
     assert(dev);
     dev->codec = cfg->codec_if; dev->data = cfg->data_if;
+    dev->type = cfg->dev_type;
     return dev;
 }
 int esp_codec_dev_open(esp_codec_dev_handle_t dev, esp_codec_dev_sample_info_t *fs) {
     if (dev->opened) return ESP_OK;
     dev->opened = true; // Real dependency sets this before configuration succeeds.
-    (void)dev->data->set_fmt(dev->data, ESP_CODEC_DEV_TYPE_IN_OUT, fs);
-    (void)dev->data->enable(dev->data, ESP_CODEC_DEV_TYPE_IN_OUT, true);
+    (void)dev->data->set_fmt(dev->data, dev->type, fs);
+    (void)dev->data->enable(dev->data, dev->type, true);
     (void)codec_write((struct test_codec *)dev->codec, 0x02, 0x12); // set_fs ignores I2C failure.
     return dev->codec->enable(dev->codec, true);
 }
 int esp_codec_dev_close(esp_codec_dev_handle_t dev) {
     if (dev->opened) {
         (void)dev->codec->enable(dev->codec, false);
-        (void)dev->data->enable(dev->data, ESP_CODEC_DEV_TYPE_IN_OUT, false);
+        (void)dev->data->enable(dev->data, dev->type, false);
     }
     dev->opened = false;
     return ESP_OK;
@@ -273,6 +281,25 @@ static void assert_active(void) {
 }
 
 int main(void) {
+    int16_t block[BSP_AUDIO_FRAMES] = {0};
+    assert(bsp_audio_init_speaker() == ESP_OK);
+    assert(bsp_audio_init_speaker() == ESP_OK);
+    assert(bsp_audio_init() == ESP_ERR_INVALID_STATE);
+    assert(!s_rx);
+    bsp_audio_set_volume(70);
+    assert(bsp_audio_set_format(16000, 16, 1) == ESP_OK);
+    assert(tx_channel.running && !rx_channel.running && !registers[0x16]);
+    assert(registers[0x32] == 70);
+    assert(bsp_audio_write(block, sizeof(block)) == ESP_OK);
+    assert(bsp_audio_read(block, sizeof(block)) == ESP_ERR_INVALID_STATE);
+    bsp_audio_set_volume(0);
+    assert(registers[0x32] == 0);
+    assert(bsp_audio_sleep() == ESP_OK);
+    assert_rollback();
+    assert(bsp_audio_wake() == ESP_OK);
+    assert(tx_channel.running && !rx_channel.running && !registers[0x16]);
+    assert(bsp_audio_write(block, sizeof(block)) == ESP_OK);
+
     fresh();
     bsp_audio_set_volume(43);
     assert(bsp_audio_set_format(16000, 16, 1) == ESP_OK);

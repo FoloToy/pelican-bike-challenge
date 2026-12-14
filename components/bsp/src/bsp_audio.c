@@ -94,6 +94,8 @@ static int audio_data_set_fmt(const audio_codec_data_if_t *data,
                               esp_codec_dev_type_t type,
                               esp_codec_dev_sample_info_t *fs) {
     (void)data;
+    if (!s_rx && type == ESP_CODEC_DEV_TYPE_OUT)
+        return audio_track_error(s_data->set_fmt(s_data, type, fs));
     if (type != ESP_CODEC_DEV_TYPE_IN_OUT) return ESP_CODEC_DEV_NOT_SUPPORT;
     // Configure directions separately so a failed TX configuration cannot be
     // hidden by a successful RX configuration. Keep TX enabled while configuring
@@ -233,7 +235,8 @@ static esp_err_t audio_prepare_i2s_reopen(void) {
         ESP_LOGE(TAG, "I2S TX 恢复失败: %s", esp_err_to_name(e));
         return e;
     }
-    e = s_rx ? i2s_channel_enable(s_rx) : ESP_ERR_INVALID_STATE;
+    if (!s_rx) return ESP_OK;
+    e = i2s_channel_enable(s_rx);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "I2S RX 恢复失败: %s", esp_err_to_name(e));
         i2s_channel_disable(s_tx);
@@ -299,17 +302,17 @@ static void audio_cleanup(void) {
     s_ch = 0;
 }
 
-static esp_err_t i2s_full_duplex_init(void) {
+static esp_err_t audio_i2s_init(bool capture) {
     i2s_chan_config_t chan = {
         .id = BSP_I2S_PORT,
         .role = I2S_ROLE_MASTER,
-        .dma_desc_num = 6,
-        .dma_frame_num = 240,
+        .dma_desc_num = capture ? 6 : 4,
+        .dma_frame_num = capture ? 240 : BSP_AUDIO_FRAMES,
         .auto_clear_after_cb = true,
         .auto_clear_before_cb = false,
         .intr_priority = 0,
     };
-    esp_err_t e = i2s_new_channel(&chan, &s_tx, &s_rx);
+    esp_err_t e = i2s_new_channel(&chan, &s_tx, capture ? &s_rx : NULL);
     if (e != ESP_OK) { ESP_LOGE(TAG, "i2s_new_channel 失败: %s", esp_err_to_name(e)); return e; }
 
     // 这里的采样率只用于建通道;实际速率由 esp_codec_dev_open() 按需重配。
@@ -334,21 +337,21 @@ static esp_err_t i2s_full_duplex_init(void) {
         },
         .gpio_cfg = {
             .mclk = BSP_I2S_MCLK, .bclk = BSP_I2S_BCLK, .ws = BSP_I2S_WS,
-            .dout = BSP_I2S_DOUT, .din = BSP_I2S_DIN,
+            .dout = BSP_I2S_DOUT, .din = capture ? BSP_I2S_DIN : I2S_GPIO_UNUSED,
             .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
         },
     };
     if ((e = i2s_channel_init_std_mode(s_tx, &std)) != ESP_OK) {
         ESP_LOGE(TAG, "i2s tx 初始化失败: %s", esp_err_to_name(e)); return e;
     }
-    if ((e = i2s_channel_init_std_mode(s_rx, &std)) != ESP_OK) {
+    if (s_rx && (e = i2s_channel_init_std_mode(s_rx, &std)) != ESP_OK) {
         ESP_LOGE(TAG, "i2s rx 初始化失败: %s", esp_err_to_name(e)); return e;
     }
     // esp_codec_dev_open 内部重配前会先 i2s_channel_disable,而 disable 要求通道处于
     // RUNNING;刚 init 的通道是 READY,会打一条 "channel has not been enabled yet" 错误日志。
     // 这里先 enable 一次让那次 disable 合法(此时 codec 未配,不出声)。
     e = i2s_channel_enable(s_tx);
-    if (e == ESP_OK) e = i2s_channel_enable(s_rx);
+    if (e == ESP_OK && s_rx) e = i2s_channel_enable(s_rx);
     if (e != ESP_OK) ESP_LOGE(TAG, "i2s channel enable 失败: %s", esp_err_to_name(e));
     return e;
 }
@@ -359,7 +362,7 @@ static esp_err_t audio_create_codec(void) {
     s_codec = es8311_codec_new(&(es8311_codec_cfg_t){
         .ctrl_if = &s_checked_ctrl,
         .gpio_if = s_gpio,
-        .codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH,
+        .codec_mode = s_rx ? ESP_CODEC_DEV_WORK_MODE_BOTH : ESP_CODEC_DEV_WORK_MODE_DAC,
         .pa_pin = BSP_I2S_PA_CTRL,
         .pa_reverted = false,
         .master_mode = false,
@@ -373,7 +376,7 @@ static esp_err_t audio_create_codec(void) {
         return ESP_FAIL;
     }
     s_dev = esp_codec_dev_new(&(esp_codec_dev_cfg_t){
-        .dev_type = ESP_CODEC_DEV_TYPE_IN_OUT,
+        .dev_type = s_rx ? ESP_CODEC_DEV_TYPE_IN_OUT : ESP_CODEC_DEV_TYPE_OUT,
         .codec_if = s_codec,
         .data_if = &s_checked_data,
     });
@@ -384,9 +387,9 @@ static esp_err_t audio_create_codec(void) {
     return ESP_OK;
 }
 
-esp_err_t bsp_audio_init(void) {
+static esp_err_t audio_init(bool capture) {
     if (s_codec_release_failed) return ESP_ERR_INVALID_STATE;
-    if (s_initialized) return ESP_OK;
+    if (s_initialized) return (s_rx != NULL) == capture ? ESP_OK : ESP_ERR_INVALID_STATE;
     if (s_tx || s_rx || s_ctrl || s_data || s_codec || s_gpio) {
         ESP_LOGE(TAG, "上次音频初始化回滚不完整，拒绝覆盖仍存活的资源句柄");
         return ESP_ERR_INVALID_STATE;
@@ -407,7 +410,7 @@ esp_err_t bsp_audio_init(void) {
         return ESP_FAIL;
     }
 
-    if ((e = i2s_full_duplex_init()) != ESP_OK) goto fail;
+    if ((e = audio_i2s_init(capture)) != ESP_OK) goto fail;
 
     s_data = audio_codec_new_i2s_data(&(audio_codec_i2s_cfg_t){
         .port = BSP_I2S_PORT, .tx_handle = s_tx, .rx_handle = s_rx,
@@ -429,6 +432,9 @@ fail:
     audio_cleanup();
     return e;
 }
+
+esp_err_t bsp_audio_init(void) { return audio_init(true); }
+esp_err_t bsp_audio_init_speaker(void) { return audio_init(false); }
 
 esp_err_t bsp_audio_set_format(uint32_t hz, uint8_t bits, uint8_t ch) {
     if (!s_initialized) return ESP_ERR_INVALID_STATE;
@@ -463,8 +469,7 @@ esp_err_t bsp_audio_set_format(uint32_t hz, uint8_t bits, uint8_t ch) {
 
     // ⚠ open 之后【不要】手动覆写 ES8311 的时钟分频寄存器(REG01~06):
     //   驱动已按采样率与 MCLK 精确算好,覆写会导致 ADC/DAC 时序错乱、录音回放全是杂音。
-    //   这里只设麦克风模拟 PGA 增益。
-    r = esp_codec_dev_set_in_gain(s_dev, 30.0f);
+    if (s_rx) r = esp_codec_dev_set_in_gain(s_dev, 30.0f);
     if (r == ESP_CODEC_DEV_OK) r = esp_codec_dev_set_out_vol(s_dev, s_volume);
     if (r != ESP_CODEC_DEV_OK || s_io_error != ESP_CODEC_DEV_OK) {
         e = ESP_FAIL;
@@ -560,7 +565,7 @@ esp_err_t bsp_audio_write(const void *pcm, size_t bytes) {
 }
 
 esp_err_t bsp_audio_read(void *pcm, size_t bytes) {
-    if (!s_dev || !s_opened || s_sleeping) return ESP_ERR_INVALID_STATE;
+    if (!s_rx || !s_dev || !s_opened || s_sleeping) return ESP_ERR_INVALID_STATE;
     return esp_codec_dev_read(s_dev, pcm, bytes) == 0 ? ESP_OK : ESP_FAIL;
 }
 

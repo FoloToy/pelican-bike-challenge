@@ -15,6 +15,9 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "settings_runtime.h"
+#include "settings_view.h"
+#include "speaker.h"
 #include "key_guard.h"
 #include "scene.h"
 
@@ -28,6 +31,7 @@ _Static_assert(SCENE_H % STRIP_ROWS == 0, "send complete strips");
 static WORD_ALIGNED_ATTR uint16_t s_pixels[2][SCENE_W * STRIP_ROWS];
 _Static_assert(sizeof(s_pixels[0]) % 4 == 0, "both DMA buffers must be aligned");
 static scene_t s_scenes[2];
+static settings_runtime_t prefs;
 static StaticSemaphore_t s_dma_storage;
 static SemaphoreHandle_t s_dma_done;
 
@@ -67,7 +71,16 @@ static esp_err_t present(const scene_t *previous, const scene_t *current) {
     bool pending = false;
     for (int y = 0; y < SCENE_H; y += STRIP_ROWS) {
         region_t rect;
-        if (!scene_update(previous, current, s_pixels[slot], y, STRIP_ROWS, &rect)) continue;
+        if (prefs.ui.open) {
+            prefs_strip(&prefs, s_pixels[slot], y, STRIP_ROWS);
+            rect = (region_t){0, y, SCENE_W, y + STRIP_ROWS};
+        } else if (prefs.hint && y + STRIP_ROWS > SETTINGS_HINT_Y && y < SETTINGS_HINT_Y + 23) {
+            scene_draw(current, s_pixels[slot], y, STRIP_ROWS);
+            settings_hint(s_pixels[slot], y, STRIP_ROWS);
+            rect = (region_t){0, y, SCENE_W, y + STRIP_ROWS};
+        } else if (!scene_update(previous, current, s_pixels[slot], y, STRIP_ROWS, &rect)) {
+            continue;
+        }
         if (pending && wait_dma() != ESP_OK) return ESP_ERR_TIMEOUT;
         esp_err_t err = esp_lcd_panel_draw_bitmap(panel, rect.x0, rect.y0, rect.x1, rect.y1,
                                                   s_pixels[slot]);
@@ -80,10 +93,8 @@ static esp_err_t present(const scene_t *previous, const scene_t *current) {
 
 typedef struct {
     bool battery;
-    union {
-        ride_key_t key;
-        int soc;
-    };
+    int soc;
+    settings_input_t input;
 } event_t;
 
 typedef struct {
@@ -98,15 +109,14 @@ static void on_key(bsp_btn_t btn, bsp_btn_ev_t ev, void *user) {
     (void)user;
     // Process release even if it arrives just before startup finishes.
     if (key_guard_consume(&s_key_guard, ev == BSP_BTN_RELEASE, esp_timer_get_time())) return;
-    if (!s_input_ready || ev != BSP_BTN_PRESS) return;
+    if (!s_input_ready) return;
     event_t event = {0};
-    switch (btn) {
-        case BSP_BTN_UP:   event.key = RIDE_UP;   break;
-        case BSP_BTN_DOWN: event.key = RIDE_DOWN; break;
-        case BSP_BTN_OK:   event.key = RIDE_OK;   break;
-        default: return;
-    }
+    if (!prefs_decode(btn, ev, &event.input)) return;
     (void)xQueueSend(s_events, &event, 0);
+}
+
+static uint32_t millis(void) {
+    return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
 // Both initial gauge setup and a stalled USB reader can take longer than
@@ -116,6 +126,7 @@ static void monitor_task(void *arg) {
     esp_err_t err = bsp_battery_init();
     bool gauge = err == ESP_OK || err == ESP_ERR_TIMEOUT;
     if (!gauge) ESP_LOGW(TAG, "Battery unavailable: %s", esp_err_to_name(err));
+    speaker_start();
     int last = -1;
     while (s_input_ready) {
         if (gauge) {
@@ -143,11 +154,12 @@ static void inputs_start(void) {
     if (err == ESP_OK) {
         key_guard_sync_released(&s_key_guard, bsp_button_read_mv() >= BSP_BTN_MV_RELEASED_MIN);
     } else {
+        prefs.buttons = false;  // Do not enter a state the player cannot wake.
         ESP_LOGW(TAG, "Buttons unavailable, autoplay only: %s", esp_err_to_name(err));
     }
     s_input_ready = true;
     s_stats = xQueueCreate(1, sizeof(frame_stats_t));
-    if (s_stats && xTaskCreate(monitor_task, "monitor", 3072, NULL,
+    if (s_stats && xTaskCreate(monitor_task, "monitor", 4096, NULL,
                                tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
         vQueueDelete(s_stats);
         s_stats = NULL;
@@ -155,12 +167,15 @@ static void inputs_start(void) {
     if (!s_stats) ESP_LOGW(TAG, "No memory for battery and frame statistics");
 }
 
-static void apply_event(ride_t *ride, int *battery, const event_t *event) {
-    if (event->battery) *battery = event->soc;
-    else ride_press(ride, event->key);
+static void process_button(ride_t *world, settings_input_t in) {
+    settings_result_t result = prefs_button(&prefs, in, true, millis());
+    if (result != GAME_PRESS) return;
+    ride_press(world, in.key == BTN_UP ? RIDE_UP : in.key == BTN_DOWN ? RIDE_DOWN : RIDE_OK);
+    speaker_preview();
 }
 
 static esp_err_t animate(void) {
+    prefs_init(&prefs, "pelican_ui", millis());
     ride_t ride;
     ride_init(&ride);
     int battery = -1;
@@ -172,24 +187,32 @@ static esp_err_t animate(void) {
     unsigned frames = 0, overruns = 0;
 
     for (;;) {
-        scene_prepare(current, &ride, battery);
-        esp_err_t err = present(previous, current);
-        if (err != ESP_OK) return err;
-        if (!previous) {
-            // Don't reveal random panel RAM or the initial top-to-bottom fill.
-            bsp_display_backlight(80);
-            inputs_start();
-            tick = xTaskGetTickCount();
-            window = last = esp_timer_get_time();
+        bool visible = prefs_frame(&prefs, true, millis(), battery);
+        if (visible) {
+            if (!prefs.ui.open) {
+                scene_prepare(current, &ride, battery);
+            }
+            esp_err_t err = present(prefs.refresh ? NULL : previous, current);
+            if (err != ESP_OK) return err;
+            prefs_presented(&prefs);
+            if (!s_input_ready) {
+                inputs_start();
+                tick = xTaskGetTickCount();
+                window = last = esp_timer_get_time();
+            }
+            if (!prefs.ui.open) {
+                previous = current;
+                current = current == &s_scenes[0] ? &s_scenes[1] : &s_scenes[0];
+            }
         }
-        previous = current;
-        current = current == &s_scenes[0] ? &s_scenes[1] : &s_scenes[0];
 
         event_t event;
-        if (ride.paused) {
-            if (xQueueReceive(s_events, &event, portMAX_DELAY) == pdTRUE) {
-                apply_event(&ride, &battery, &event);
-            }
+        bool queued = false;
+        if (prefs.ui.asleep || prefs.ui.open || ride.paused) {
+            // Block until a key, a status update or the next idle deadline.
+            uint32_t wait = prefs_wait_ms(&prefs, millis());
+            TickType_t ticks = wait == UINT32_MAX ? portMAX_DELAY : pdMS_TO_TICKS(wait);
+            queued = xQueueReceive(s_events, &event, ticks) == pdTRUE;
             tick = xTaskGetTickCount();
             window = last = esp_timer_get_time();
             frames = overruns = 0;
@@ -214,14 +237,16 @@ static esp_err_t animate(void) {
                 frames = overruns = 0;
             }
         }
-        while (xQueueReceive(s_events, &event, 0) == pdTRUE) {
-            apply_event(&ride, &battery, &event);
+        while (queued || xQueueReceive(s_events, &event, 0) == pdTRUE) {
+            queued = false;
+            if (event.battery) battery = event.soc;
+            else process_button(&ride, event.input);
         }
     }
 }
 
 void app_main(void) {
-    s_events = xQueueCreate(8, sizeof(event_t));
+    s_events = xQueueCreate(16, sizeof(event_t));
     if (!s_events) {
         ESP_LOGE(TAG, "No memory for input queue");
         return;

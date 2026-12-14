@@ -23,13 +23,24 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.4.1
+  espressif/esp_codec_dev:
+    component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.6.2
   idf:
     source:
       type: idf
     version: 5.5.3
 direct_dependencies:
 - espressif/button
+- espressif/esp_codec_dev
 - idf
-manifest_hash: 7a7b060647080bd4255c8dedfd5e6b987544da9c7ce2fc5103cf44fb13e6224f
+manifest_hash: ee2d8f0527ec05b2826139c90a9c0547a611f91597a4390d405ee663a20e9d5d
 target: esp32c3
 version: 2.0.0

@@ -78,6 +78,18 @@ run_static_checks() {
     fi
 
     test_dir="$(mktemp -d /tmp/ai-passport-host-tests.XXXXXX)"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -O2 -Imain \
+        tests/test_settings.c main/settings.c -o "$test_dir/settings"
+    "$test_dir/settings"
+    for lang in 0 1; do
+        "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -O2 -Imain -DSETTINGS_EN="$lang" \
+            tests/test_settings_view.c main/settings_view.c -o "$test_dir/settings_view"
+        "$test_dir/settings_view"
+    done
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -O2 -Imain \
+        -Itests/speaker_stubs -Itests/bsp_stubs -Icomponents/bsp/include \
+        tests/test_speaker_worker.c main/speaker.c -o "$test_dir/speaker_worker"
+    "$test_dir/speaker_worker"
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
         tests/test_ride.c main/ride.c -o "${test_dir}/test_ride"
     "${test_dir}/test_ride"

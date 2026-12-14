@@ -57,3 +57,7 @@ BSP 在 `components/bsp/src/bsp_battery.c` 中嵌入这 80 字节，主机检查
 `fa7365671093ef449c5bdcfb4adb279e3d275f888109f50b6b2f21e9b96220d5`。
 这是电量计参数，不是充电配置，也不能通用于所有 500 mAh 电芯；详见
 [硬件指南](../docs/hardware-design/AI_HARDWARE_DEVELOPMENT_GUIDE.zh_CN.md#9-cw2017-电池计)。
+
+## 设置页图文
+
+设置页使用[思源黑体 CN](https://github.com/adobe-fonts/source-han-sans)（SIL 开放字体许可证 1.1）的栅格化标签和自绘图标。要重新生成 `main/settings_font.inc`，将 `SETTINGS_FONT_DIR` 设为包含 `SourceHanSansCN-Medium.otf` 与 `SourceHanSansCN-Heavy.otf` 的目录，在仓库根目录使用 Pillow 11.3 运行 `python3 tools/settings_font.py`。脚本记录文字、字号和宽度上限，检查缺字并将蒙版打包为每像素 2 位。常规固件构建直接使用生成的蒙版，无需字体文件。
